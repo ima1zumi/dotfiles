@@ -16,6 +16,7 @@
 #   agent-status show PANE   1 つの pane の詳細を表示する
 #   agent-status toggle WIN  WIN の左に sidebar を開く・閉じる（--all で全 window）
 #   agent-status ensure WIN  全 window 表示中なら WIN にも sidebar を開く（after-new-window 用）
+#   agent-status fit WIN     WIN の sidebar を設定の幅に戻す（window-resized 用）
 #   agent-status sidebar     sidebar 本体（クリックで移動、j/k で選んで Enter でも移動、q で閉じる）
 
 require 'json'
@@ -334,10 +335,14 @@ def sidebar_panes
     .map { |line| line.chomp.split("\t") }.select { |_, _, flag| flag == '1' }
 end
 
+def sidebar_width
+  width = tmux('show', '-gv', '@agent_sidebar_width').strip
+  width.empty? ? '32' : width
+end
+
 # 開いた直後に印を付ける。sidebar の起動を待つと、その間に開いた分を見落として二重に開いてしまう
 def open_sidebar(window_id)
-  width = tmux('show', '-gv', '@agent_sidebar_width').strip
-  id = tmux('split-window', '-hbfd', '-l', width.empty? ? '32' : width, '-t', window_id, '-P', '-F', '#{pane_id}',
+  id = tmux('split-window', '-hbfd', '-l', sidebar_width, '-t', window_id, '-P', '-F', '#{pane_id}',
             "#{SELF} sidebar").strip
   tmux('set', '-p', '-t', id, '@agent_sidebar', '1') unless id.empty?
 end
@@ -368,6 +373,17 @@ end
 def ensure_sidebar(window_id)
   return unless tmux('show', '-gv', '@agent_sidebar_all').strip == '1'
   open_sidebar(window_id) if sidebar_panes.none? { |_, w| w == window_id }
+end
+
+# 端末の大きさが変わると、tmux は増減した桁を左右の pane に均等に割り振るので、sidebar の幅を戻す。
+# resize-pane は zoom を解除するので、zoom 中だった window は zoom し直す
+def fit_sidebar(window_id)
+  pane_id, = sidebar_panes.find { |_, w| w == window_id }
+  return unless pane_id
+
+  zoomed = tmux('display-message', '-p', '-t', window_id, '#{window_zoomed_flag}').strip == '1'
+  rezoom = zoomed ? [';', 'resize-pane', '-Z', '-t', window_id] : []
+  tmux('resize-pane', '-t', pane_id, '-x', sidebar_width, *rezoom)
 end
 
 Item = Struct.new(:pane, :state, :title, :detail)
@@ -554,6 +570,7 @@ when 'refresh' then refresh
 when 'list' then list
 when 'toggle' then with_lock { toggle(ARGV.first.to_s, ARGV.include?('--all')) }
 when 'ensure' then with_lock { ensure_sidebar(ARGV.first.to_s) }
+when 'fit' then with_lock { fit_sidebar(ARGV.first.to_s) }
 when 'sidebar' then Sidebar.new.run
 when 'show' then show(ARGV.first.to_s)
 when 'pick' then pick
