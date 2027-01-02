@@ -11,7 +11,7 @@
 	excludesfile = ~/.gitignore_global
 	editor = nvim
 	commentChar = ";"
-	hooksPath = ~/.git_templates
+	hooksPath = ~/.git_templates/hooks
 [diff]
 	tool = default-difftool
 [difftool "default-difftool"]
